@@ -83,6 +83,14 @@ impl WindowArea {
     }
 }
 
+/// The position of the client area relative to the top-left corner of the window, measured from
+/// the same corner as [`WindowArea::Outer`].
+pub fn surface_position(hwnd: HWND) -> Result<(i32, i32), io::Error> {
+    let outer = WindowArea::Outer.get_rect(hwnd)?;
+    let inner = WindowArea::Inner.get_rect(hwnd)?;
+    Ok((inner.left - outer.left, inner.top - outer.top))
+}
+
 pub fn is_maximized(window: HWND) -> bool {
     unsafe {
         let mut placement: WINDOWPLACEMENT = mem::zeroed();
@@ -364,4 +372,60 @@ pub(crate) unsafe fn set_window_long(
         windows_sys::Win32::UI::WindowsAndMessaging::SetWindowLongW(hwnd, nindex, dwnewlong as i32)
             as isize
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ptr;
+
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WINDOW_STYLE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    };
+    use windows_sys::w;
+
+    use super::*;
+
+    /// Runs `f` with a hidden window of the given style.
+    fn with_window(style: WINDOW_STYLE, f: impl FnOnce(HWND)) {
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                w!("STATIC"),
+                ptr::null(),
+                style,
+                100,
+                100,
+                400,
+                300,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                GetModuleHandleW(ptr::null()),
+                ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", io::Error::last_os_error());
+        f(hwnd);
+        unsafe { DestroyWindow(hwnd) };
+    }
+
+    #[test]
+    fn surface_position_of_decorated_window() {
+        with_window(WS_OVERLAPPEDWINDOW, |hwnd| {
+            let (x, y) = surface_position(hwnd).unwrap();
+            // The title bar is above the client area.
+            assert!(y > 0, "surface position is ({x}, {y})");
+
+            // The outer position plus the surface position is the client area on the screen.
+            let outer = WindowArea::Outer.get_rect(hwnd).unwrap();
+            let mut client = POINT { x: 0, y: 0 };
+            win_to_err(unsafe { ClientToScreen(hwnd, &mut client) }).unwrap();
+            assert_eq!((outer.left + x, outer.top + y), (client.x, client.y));
+        });
+    }
+
+    #[test]
+    fn surface_position_of_undecorated_window() {
+        with_window(WS_POPUP, |hwnd| assert_eq!(surface_position(hwnd).unwrap(), (0, 0)));
+    }
 }

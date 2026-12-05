@@ -882,6 +882,11 @@ pub trait Window: Any + Send + Sync + fmt::Debug {
     /// If the window does not have any decorations, and the surface is in the exact same position
     /// as the window itself, this simply returns `(0, 0)`.
     ///
+    /// ## Platform-specific
+    ///
+    /// - **Windows:** Includes the invisible resize borders around a decorated window, just like
+    ///   [`outer_position`] does.
+    ///
     /// [`outer_position`]: Self::outer_position
     fn surface_position(&self) -> PhysicalPosition<i32>;
 
